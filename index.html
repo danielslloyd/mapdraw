@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoJSON Map Editor</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Top Toolbar -->
+        <div class="toolbar top-toolbar">
+            <div class="toolbar-section">
+                <button id="importBtn" class="btn" title="Import GeoJSON">
+                    <span>📁 Import</span>
+                </button>
+                <input type="file" id="fileInput" accept=".geojson,.json" style="display: none;">
+                <button id="exportBtn" class="btn" title="Export GeoJSON" disabled>
+                    <span>💾 Export</span>
+                </button>
+            </div>
+            <div class="toolbar-section">
+                <button id="undoBtn" class="btn" title="Undo (Ctrl+Z)" disabled>
+                    <span>↶ Undo</span>
+                </button>
+                <button id="redoBtn" class="btn" title="Redo (Ctrl+Shift+Z)" disabled>
+                    <span>↷ Redo</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Tools Toolbar -->
+        <div class="toolbar tools-toolbar">
+            <div class="toolbar-section">
+                <label class="toolbar-label">Tools:</label>
+                <button id="panTool" class="tool-btn active" data-tool="pan" title="Pan/Zoom">
+                    <span>✋ Pan</span>
+                </button>
+                <button id="drawTool" class="tool-btn" data-tool="draw" title="Draw Boundary">
+                    <span>✏️ Draw</span>
+                </button>
+                <button id="stealTool" class="tool-btn" data-tool="steal" title="Steal Tool">
+                    <span>🎯 Steal</span>
+                </button>
+                <button id="mergeTool" class="tool-btn" data-tool="merge" title="Merge Polygons">
+                    <span>🔗 Merge</span>
+                </button>
+            </div>
+            <div class="toolbar-section">
+                <label class="toolbar-label">Groups:</label>
+                <div id="groupPalette" class="group-palette"></div>
+                <span id="activeGroupLabel" class="active-group-label">Active: None</span>
+            </div>
+            <div class="toolbar-section">
+                <label class="checkbox-container">
+                    <input type="checkbox" id="stealUngroupedOnly">
+                    <span>Steal ungrouped only</span>
+                </label>
+            </div>
+        </div>
+
+        <!-- Canvas -->
+        <div id="mapContainer" class="map-container">
+            <svg id="mapCanvas"></svg>
+        </div>
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <span id="statusText">Ready - Import a GeoJSON file to begin</span>
+        </div>
+
+        <!-- Toast Container -->
+        <div id="toastContainer" class="toast-container"></div>
+
+        <!-- Loading Overlay -->
+        <div id="loadingOverlay" class="loading-overlay" style="display: none;">
+            <div class="spinner"></div>
+            <div class="loading-text">Processing...</div>
+        </div>
+    </div>
+
+    <!-- Libraries -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lodash@4.17.21/lodash.min.js"></script>
+    <script src="https://unpkg.com/rbush@3.0.1/rbush.min.js"></script>
+
+    <!-- Application Modules -->
+    <script type="module" src="src/main.js"></script>
+</body>
+</html>
