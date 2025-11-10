@@ -66,6 +66,17 @@ function setupZoom() {
     svg.call(zoom);
 }
 
+// Enable or disable zoom behavior
+export function setZoomEnabled(enabled) {
+    if (!svg || !zoom) return;
+
+    if (enabled) {
+        svg.call(zoom);
+    } else {
+        svg.on('.zoom', null); // Disable zoom behavior
+    }
+}
+
 // Render all polygons
 function renderPolygons() {
     const features = state.geojson.features;
@@ -137,11 +148,13 @@ function updatePolygonColors() {
                 const group = state.groups.get(groupId);
                 element
                     .classed('grouped', true)
-                    .attr('fill', group.color);
+                    .attr('fill', group.color)
+                    .attr('fill-opacity', 0.7);
             } else {
                 element
                     .classed('grouped', false)
-                    .attr('fill', '#ffffff');
+                    .attr('fill', '#ffffff')
+                    .attr('fill-opacity', 1);
             }
         });
 }
@@ -186,7 +199,11 @@ function handlePolygonClick(event, d) {
             assignPolygonToGroup(d, state.activeGroup);
         }
     }
-    // Other tools handled in tools.js
+    // Other tools handled in tools.js - dispatch custom event
+    else {
+        const customEvent = new CustomEvent('polygonClick', { detail: { feature: d, event: event } });
+        document.dispatchEvent(customEvent);
+    }
 }
 
 // Assign polygon to group

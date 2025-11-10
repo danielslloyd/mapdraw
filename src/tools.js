@@ -1,5 +1,5 @@
 import { state, showToast, showLoading, updateUndoRedoButtons, updateStatus } from './main.js';
-import { getMapGroup, getProjection, getFeatureId, updatePolygons, assignPolygonToGroup } from './render.js';
+import { getMapGroup, getProjection, getFeatureId, updatePolygons, assignPolygonToGroup, setZoomEnabled } from './render.js';
 import { simplifyLine, splitPolygonsAlongLine, mergePolygons, findPolygonsIntersectingLine } from './geometry.js';
 import { updateAdjacencyForFeatures } from './topology.js';
 import { saveState } from './history.js';
@@ -8,16 +8,19 @@ let currentTool = 'pan';
 let isDrawing = false;
 let drawPath = [];
 let previewElements = null;
+let firstPolygon = null; // For merge/steal tools
 
 // Initialize tools
 export function initTools() {
     const svg = d3.select('#mapCanvas');
 
-    // Add mouse event listeners
+    // Add mouse event listeners for draw tool only
     svg.on('mousedown', handleMouseDown);
     svg.on('mousemove', handleMouseMove);
     svg.on('mouseup', handleMouseUp);
-    svg.on('click', handleClick);
+
+    // Listen for polygon clicks from render.js
+    document.addEventListener('polygonClick', handlePolygonClick);
 
     console.log('Tools initialized');
 }
@@ -31,21 +34,33 @@ export function setActiveTool(tool) {
 
     // Clear any drawing in progress
     clearDrawing();
+    firstPolygon = null;
+
+    // Clear merge selection highlight when switching tools
+    const mapGroup = getMapGroup();
+    if (mapGroup) {
+        mapGroup.selectAll('.polygon').classed('merge-selected', false);
+    }
+
+    // Disable zoom only for draw tool (which uses drag)
+    // Steal and merge use clicks, so they can keep zoom enabled
+    setZoomEnabled(tool !== 'draw');
 }
 
 // Handle mouse down
 function handleMouseDown(event) {
-    if (currentTool === 'pan') return;
+    // Only handle for draw tool (steal and merge use polygon clicks)
+    if (currentTool !== 'draw') return;
 
-    // For drawing tools, start path
-    if (currentTool === 'draw' || currentTool === 'steal' || currentTool === 'merge') {
-        isDrawing = true;
-        const coords = getMouseCoords(event);
+    event.preventDefault();
+    event.stopPropagation();
 
-        if (coords) {
-            drawPath = [coords];
-            createPreviewElements();
-        }
+    isDrawing = true;
+    const coords = getMouseCoords(event);
+
+    if (coords) {
+        drawPath = [coords];
+        createPreviewElements();
     }
 }
 
@@ -55,6 +70,9 @@ const THROTTLE_MS = 16; // ~60fps
 
 function handleMouseMove(event) {
     if (!isDrawing) return;
+
+    event.preventDefault();
+    event.stopPropagation();
 
     // Throttle mousemove events
     const now = Date.now();
@@ -72,6 +90,9 @@ function handleMouseMove(event) {
 function handleMouseUp(event) {
     if (!isDrawing) return;
 
+    event.preventDefault();
+    event.stopPropagation();
+
     isDrawing = false;
 
     // Process the drawn path
@@ -82,9 +103,15 @@ function handleMouseUp(event) {
     clearDrawing();
 }
 
-// Handle click (for single-click tools)
-function handleClick(event) {
-    // Handled in render.js for polygon clicks
+// Handle polygon click for steal and merge tools
+function handlePolygonClick(event) {
+    const { feature } = event.detail;
+
+    if (currentTool === 'steal') {
+        handleStealPolygonClick(feature);
+    } else if (currentTool === 'merge') {
+        handleMergePolygonClick(feature);
+    }
 }
 
 // Get mouse coordinates in geo space
@@ -232,59 +259,58 @@ async function handleDrawBoundary() {
     }
 }
 
-// Handle steal tool
-function handleSteal() {
+// Handle steal tool - click on polygon to assign to active group
+function handleStealPolygonClick(feature) {
     if (!state.activeGroup) {
         showToast('Please select a group first', 'warning');
         return;
     }
 
-    // Find polygons intersecting the line
-    const intersecting = findPolygonsIntersectingLine(drawPath);
-
-    let count = 0;
-
-    intersecting.forEach(feature => {
-        // Skip if ungrouped-only mode and feature has a group
-        if (state.stealUngroupedOnly && feature.properties.groupId) {
-            return;
-        }
-
-        // Assign to active group
-        assignPolygonToGroup(feature, state.activeGroup);
-        count++;
-    });
-
-    if (count > 0) {
-        showToast(`Assigned ${count} polygon(s) to group ${state.activeGroup}`, 'success');
-        saveState();
-        updateUndoRedoButtons();
-    } else {
-        showToast('No polygons affected', 'warning');
+    // Skip if ungrouped-only mode and feature has a group
+    if (state.stealUngroupedOnly && feature.properties.groupId) {
+        showToast('Polygon already has a group (ungrouped-only mode is on)', 'warning');
+        return;
     }
+
+    // Assign to active group
+    assignPolygonToGroup(feature, state.activeGroup);
+    showToast(`Assigned ${getFeatureId(feature)} to group ${state.activeGroup}`, 'success');
 }
 
-// Handle merge tool
-function handleMerge() {
-    // Find polygons intersecting the line
-    const intersecting = findPolygonsIntersectingLine(drawPath);
+// Handle merge tool - click first polygon, then click second polygon to merge
+function handleMergePolygonClick(feature) {
+    const featureId = getFeatureId(feature);
 
-    if (intersecting.length < 2) {
-        showToast('Draw a line between two polygons to merge', 'warning');
+    if (!firstPolygon) {
+        // First click - select first polygon
+        firstPolygon = feature;
+
+        // Highlight the selected polygon
+        const mapGroup = getMapGroup();
+        mapGroup.selectAll('.polygon').classed('merge-selected', false);
+        mapGroup.select(`[data-id="${featureId}"]`).classed('merge-selected', true);
+
+        showToast(`Selected ${featureId}. Click another polygon to merge with.`, 'info');
         return;
     }
 
-    if (intersecting.length > 2) {
-        showToast('Too many polygons selected. Draw between exactly two polygons', 'warning');
-        return;
-    }
-
-    const [feature1, feature2] = intersecting;
+    // Second click - merge with first polygon
+    const feature1 = firstPolygon;
+    const feature2 = feature;
     const id1 = getFeatureId(feature1);
     const id2 = getFeatureId(feature2);
 
+    // Can't merge with self
+    if (id1 === id2) {
+        showToast('Cannot merge polygon with itself', 'warning');
+        return;
+    }
+
+    console.log(`Attempting to merge: ${id1} and ${id2}`);
+
     // Check if adjacent
     if (!state.adjacency.has(id1) || !state.adjacency.get(id1).has(id2)) {
+        console.log('Polygons are not adjacent');
         showToast('Polygons must be adjacent to merge', 'error');
 
         // Flash red border
@@ -295,8 +321,10 @@ function handleMerge() {
         setTimeout(() => {
             mapGroup.select(`[data-id="${id1}"]`).classed('invalid-flash', false);
             mapGroup.select(`[data-id="${id2}"]`).classed('invalid-flash', false);
+            mapGroup.selectAll('.polygon').classed('merge-selected', false);
         }, 500);
 
+        firstPolygon = null;
         return;
     }
 
@@ -307,6 +335,11 @@ function handleMerge() {
         const merged = mergePolygons(feature1, feature2);
 
         if (merged) {
+            // Preserve the group from the first polygon
+            if (feature1.properties.groupId) {
+                merged.properties.groupId = feature1.properties.groupId;
+            }
+
             // Remove original features
             state.geojson.features = state.geojson.features.filter(f =>
                 getFeatureId(f) !== id1 && getFeatureId(f) !== id2
@@ -335,6 +368,11 @@ function handleMerge() {
         showToast('Failed to merge polygons', 'error');
     } finally {
         showLoading(false);
+        firstPolygon = null;
+
+        // Clear selection highlight
+        const mapGroup = getMapGroup();
+        mapGroup.selectAll('.polygon').classed('merge-selected', false);
     }
 }
 

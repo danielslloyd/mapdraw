@@ -211,12 +211,27 @@ async function loadGeoJSON(geojson, filename) {
     }
 
     // Assign IDs to features if they don't have them
+    // Also assign random groups for testing
     geojson.features.forEach((feature, index) => {
         if (!feature.properties) {
             feature.properties = {};
         }
         if (!feature.properties.id && !feature.id) {
             feature.properties.id = `polygon-${index + 1}`;
+        }
+
+        // DEBUG: Assign random group for testing (1-5)
+        if (!feature.properties.groupId) {
+            feature.properties.groupId = Math.floor(Math.random() * 5) + 1;
+
+            // Initialize group in state if not exists
+            const groupId = feature.properties.groupId;
+            if (!state.groups.has(groupId)) {
+                state.groups.set(groupId, {
+                    color: GROUP_COLORS[groupId - 1],
+                    name: `Group ${groupId}`
+                });
+            }
         }
     });
 

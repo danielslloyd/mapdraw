@@ -133,11 +133,11 @@ body {
 }
 
 #mapCanvas.stealing {
-    cursor: crosshair;
+    cursor: pointer;
 }
 
 #mapCanvas.merging {
-    cursor: crosshair;
+    cursor: pointer;
 }
 
 #mapCanvas:active {
@@ -149,12 +149,8 @@ body {
     fill: #ffffff;
     stroke: #333;
     stroke-width: 1.5px;
-    transition: fill 0.3s ease;
+    transition: fill 0.3s ease, fill-opacity 0.3s ease;
     cursor: pointer;
-}
-
-.polygon.grouped {
-    fill-opacity: 0.6;
 }
 
 .polygon:hover {
@@ -307,6 +303,12 @@ body {
 .polygon.highlighted {
     stroke: #FF5722;
     stroke-width: 3px;
+}
+
+.polygon.merge-selected {
+    stroke: #2196F3;
+    stroke-width: 4px;
+    fill-opacity: 0.8;
 }
 
 .polygon.invalid-flash {

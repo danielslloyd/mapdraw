@@ -213,20 +213,32 @@ export function mergePolygons(feature1, feature2) {
     try {
         console.log('Merging polygons:', getFeatureId(feature1), getFeatureId(feature2));
 
+        // Check winding before merge
+        console.log('Feature 1 winding:', checkPolygonWinding(feature1));
+        console.log('Feature 2 winding:', checkPolygonWinding(feature2));
+
         // Use Turf union
         const merged = turf.union(feature1, feature2);
 
         if (merged) {
+            console.log('Before fix:', checkPolygonWinding(merged));
+
+            // Manually fix winding order (turf.rewind doesn't work reliably)
+            const fixed = fixPolygonWinding(merged);
+
+            console.log('After fix:', checkPolygonWinding(fixed));
+
             // Create new feature with properties from first polygon
             const newFeature = {
                 type: 'Feature',
-                geometry: merged.geometry,
+                geometry: fixed.geometry,
                 properties: {
                     ...feature1.properties,
                     id: `${getFeatureId(feature1)}-${getFeatureId(feature2)}-merged`
                 }
             };
 
+            console.log('Merge successful. New geometry type:', newFeature.geometry.type);
             return newFeature;
         }
 
@@ -239,6 +251,7 @@ export function mergePolygons(feature1, feature2) {
 
 // Find polygons intersecting a line path
 export function findPolygonsIntersectingLine(lineCoordinates) {
+    console.log('Finding polygons intersecting line with', lineCoordinates.length, 'points');
     const line = turf.lineString(lineCoordinates);
     const features = state.geojson.features;
     const intersecting = [];
@@ -250,14 +263,111 @@ export function findPolygonsIntersectingLine(lineCoordinates) {
             const contained = turf.booleanContains(feature, line);
 
             if (intersects || contained) {
+                console.log('Polygon intersects:', getFeatureId(feature), 'intersects:', intersects, 'contained:', contained);
                 intersecting.push(feature);
             }
         } catch (error) {
-            // Ignore errors
+            console.log('Error checking polygon:', getFeatureId(feature), error.message);
         }
     });
 
+    console.log('Total intersecting polygons:', intersecting.length);
     return intersecting;
+}
+
+// Check if a polygon ring is clockwise or counter-clockwise
+// Counter-clockwise = positive area (exterior ring in GeoJSON)
+// Clockwise = negative area (hole in GeoJSON)
+function getPolygonArea(coordinates) {
+    let area = 0;
+    const n = coordinates.length;
+
+    for (let i = 0; i < n - 1; i++) {
+        const [x1, y1] = coordinates[i];
+        const [x2, y2] = coordinates[i + 1];
+        area += (x2 - x1) * (y2 + y1);
+    }
+
+    return area / 2;
+}
+
+// Manually fix polygon winding order
+function fixPolygonWinding(feature) {
+    if (feature.geometry.type === 'Polygon') {
+        feature.geometry.coordinates = feature.geometry.coordinates.map((ring, index) => {
+            const area = getPolygonArea(ring);
+            const isExterior = index === 0;
+            const shouldBeCounterClockwise = isExterior;
+            const isCounterClockwise = area > 0;
+
+            // If winding is wrong, reverse it
+            if (isCounterClockwise !== shouldBeCounterClockwise) {
+                console.log(`Reversing ring ${index} (${isExterior ? 'exterior' : 'hole'})`);
+                return [...ring].reverse();
+            }
+            return ring;
+        });
+    } else if (feature.geometry.type === 'MultiPolygon') {
+        feature.geometry.coordinates = feature.geometry.coordinates.map((polygon, polyIndex) => {
+            return polygon.map((ring, ringIndex) => {
+                const area = getPolygonArea(ring);
+                const isExterior = ringIndex === 0;
+                const shouldBeCounterClockwise = isExterior;
+                const isCounterClockwise = area > 0;
+
+                // If winding is wrong, reverse it
+                if (isCounterClockwise !== shouldBeCounterClockwise) {
+                    console.log(`Reversing polygon ${polyIndex} ring ${ringIndex} (${isExterior ? 'exterior' : 'hole'})`);
+                    return [...ring].reverse();
+                }
+                return ring;
+            });
+        });
+    }
+
+    return feature;
+}
+
+// Check if polygon has correct winding order
+export function checkPolygonWinding(feature) {
+    const results = [];
+
+    if (feature.geometry.type === 'Polygon') {
+        feature.geometry.coordinates.forEach((ring, index) => {
+            const area = getPolygonArea(ring);
+            const isExterior = index === 0;
+            const shouldBeCounterClockwise = isExterior;
+            const isCounterClockwise = area > 0;
+
+            results.push({
+                ring: index,
+                type: isExterior ? 'exterior' : 'hole',
+                area: area,
+                isCounterClockwise: isCounterClockwise,
+                isCorrect: isCounterClockwise === shouldBeCounterClockwise
+            });
+        });
+    } else if (feature.geometry.type === 'MultiPolygon') {
+        feature.geometry.coordinates.forEach((polygon, polyIndex) => {
+            polygon.forEach((ring, ringIndex) => {
+                const area = getPolygonArea(ring);
+                const isExterior = ringIndex === 0;
+                const shouldBeCounterClockwise = isExterior;
+                const isCounterClockwise = area > 0;
+
+                results.push({
+                    polygon: polyIndex,
+                    ring: ringIndex,
+                    type: isExterior ? 'exterior' : 'hole',
+                    area: area,
+                    isCounterClockwise: isCounterClockwise,
+                    isCorrect: isCounterClockwise === shouldBeCounterClockwise
+                });
+            });
+        });
+    }
+
+    return results;
 }
 
 // Generate unique ID
